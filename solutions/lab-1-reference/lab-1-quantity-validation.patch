@@ -1,0 +1,107 @@
+diff --git a/src/OrderFlow.Core/Services/OrderService.cs b/src/OrderFlow.Core/Services/OrderService.cs
+index 524812a..5a5fab8 100644
+--- a/src/OrderFlow.Core/Services/OrderService.cs
++++ b/src/OrderFlow.Core/Services/OrderService.cs
+@@ -91,6 +91,11 @@ public sealed class OrderService(InMemoryOrderRepository repository, DiscountCal
+                     AddError($"{path}.productName", "Product name is required.");
+                 }
+ 
++                if (line.Quantity <= 0)
++                {
++                    AddError($"{path}.quantity", "Quantity must be at least 1.");
++                }
++
+                 if (line.UnitPrice < 0)
+                 {
+                     AddError($"{path}.unitPrice", "Unit price cannot be negative.");
+diff --git a/tests/OrderFlow.Tests/OrderServiceTests.cs b/tests/OrderFlow.Tests/OrderServiceTests.cs
+index 1c718e8..b64385e 100644
+--- a/tests/OrderFlow.Tests/OrderServiceTests.cs
++++ b/tests/OrderFlow.Tests/OrderServiceTests.cs
+@@ -99,4 +99,59 @@ public class OrderServiceTests
+         // Assert
+         Assert.Null(order);
+     }
++
++    [Theory]
++    [InlineData(0)]
++    [InlineData(-1)]
++    [InlineData(-25)]
++    public void CreateOrder_WithQuantityBelowOne_ThrowsValidationExceptionAndStoresNothing(int quantity)
++    {
++        // Arrange
++        var request = new CreateOrderRequest(
++            "learner@example.test",
++            CustomerTier.Silver,
++            [new CreateOrderLineRequest("Notebook", quantity, 12.50m)]);
++
++        // Act
++        var exception = Assert.Throws<OrderValidationException>(() => _service.CreateOrder(request));
++
++        // Assert
++        Assert.Equal(["lines[0].quantity"], exception.Errors.Keys);
++        Assert.Empty(_service.GetOrders());
++    }
++
++    [Fact]
++    public void CreateOrder_WithInvalidQuantityOnLaterLine_ReportsThatLine()
++    {
++        // Arrange
++        var request = new CreateOrderRequest(
++            "learner@example.test",
++            CustomerTier.Gold,
++            [
++                new CreateOrderLineRequest("Notebook", 2, 12.50m),
++                new CreateOrderLineRequest("Gel pen", 0, 3.25m),
++            ]);
++
++        // Act
++        var exception = Assert.Throws<OrderValidationException>(() => _service.CreateOrder(request));
++
++        // Assert
++        Assert.Equal(["lines[1].quantity"], exception.Errors.Keys);
++    }
++
++    [Fact]
++    public void CreateOrder_WithQuantityOfOne_IsAccepted()
++    {
++        // Arrange
++        var request = new CreateOrderRequest(
++            "learner@example.test",
++            CustomerTier.Standard,
++            [new CreateOrderLineRequest("Stapler", 1, 14.75m)]);
++
++        // Act
++        var order = _service.CreateOrder(request);
++
++        // Assert
++        Assert.Equal(1, Assert.Single(order.Lines).Quantity);
++    }
+ }
+diff --git a/tests/OrderFlow.Tests/OrdersApiTests.cs b/tests/OrderFlow.Tests/OrdersApiTests.cs
+index f66de4f..9c041c5 100644
+--- a/tests/OrderFlow.Tests/OrdersApiTests.cs
++++ b/tests/OrderFlow.Tests/OrdersApiTests.cs
+@@ -160,6 +160,22 @@ public sealed class OrdersApiTests : IDisposable
+             errors.EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+     }
+ 
++    [Fact]
++    public async Task CreateOrder_WithZeroQuantity_ReturnsValidationProblem()
++    {
++        var response = await PostJsonAsync("""
++            {
++              "customerEmail": "learner@example.test",
++              "customerTier": "Silver",
++              "lines": [ { "productName": "Notebook", "quantity": 0, "unitPrice": 12.50 } ]
++            }
++            """);
++
++        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
++        using var body = await ReadJsonAsync(response);
++        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("lines[0].quantity", out _));
++    }
++
+     [Theory]
+     [InlineData("""{ "customerEmail": "learner@example.test", "customerTier": "Platinum", "lines": [] }""")]
+     [InlineData("""{ "customerEmail": "learner@example.test", "customerTier": 1, "lines": [] }""")]

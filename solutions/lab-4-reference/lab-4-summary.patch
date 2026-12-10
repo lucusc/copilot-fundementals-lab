@@ -1,0 +1,211 @@
+diff --git a/README.md b/README.md
+index 8e23ae1..aa98ab2 100644
+--- a/README.md
++++ b/README.md
+@@ -258,7 +258,7 @@ bash ./scripts/smoke-test.sh
+ | `GET /orders` | `200` with all orders: the six sample orders first, then created orders in creation order |
+ | `GET /orders/{id}` | `200` with the order; `404` if no order has that id or the id is not a GUID |
+ | `POST /orders` | `201` with the created order and a `Location` header; `400` with a problem description for invalid or unreadable input |
+-| `GET /orders/summary` | **Not in the starter.** You add it in Lab 4 |
++| `GET /orders/summary` | `200` with `orderCount`, `subtotal`, `discountAmount`, `total`, and a `tiers` list with the same totals for `Standard`, `Silver`, and `Gold` |
+ 
+ A create request has `customerEmail`, `customerTier`, and `lines`; each line has `productName`, `quantity`, and `unitPrice`. The server assigns the `id`, sets `status` to `Pending`, and calculates `subtotal`, `discountAmount`, and `total`; values for those fields in a request are ignored.
+ 
+diff --git a/src/OrderFlow.Api/OrderFlow.Api.http b/src/OrderFlow.Api/OrderFlow.Api.http
+index 44c7665..5d0d040 100644
+--- a/src/OrderFlow.Api/OrderFlow.Api.http
++++ b/src/OrderFlow.Api/OrderFlow.Api.http
+@@ -5,7 +5,7 @@
+ #   2. Wait for "Now listening on: http://localhost:5050" in the Debug Console.
+ #   3. Click "Send Request" above a request. The response opens in a pane beside this file.
+ #
+-# Requests 1, 2, 3, 6, and 7 work on their own, in any order.
++# Requests 1, 2, 3, 6, 7, and 8 work on their own, in any order.
+ # Request 5 reads the id returned by request 4, so send request 4 first.
+ # Restarting the API restores the six sample orders and forgets orders you created,
+ # so send request 4 again after every restart.
+@@ -64,3 +64,8 @@ Content-Type: application/json
+   "customerTier": "Silver",
+   "lines": []
+ }
++
++### 8. Get the order summary
++# Expected: 200 OK. orderCount, subtotal, discountAmount, and total for all orders,
++# and a tiers list with Standard, Silver, and Gold.
++GET {{baseUrl}}/orders/summary
+diff --git a/src/OrderFlow.Api/Program.cs b/src/OrderFlow.Api/Program.cs
+index 9f55ecf..42b8fff 100644
+--- a/src/OrderFlow.Api/Program.cs
++++ b/src/OrderFlow.Api/Program.cs
+@@ -32,6 +32,8 @@ app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }));
+ 
+ app.MapGet("/orders", (OrderService orders) => TypedResults.Ok(orders.GetOrders()));
+ 
++app.MapGet("/orders/summary", (OrderService orders) => TypedResults.Ok(orders.GetSummary()));
++
+ app.MapGet("/orders/{id:guid}", Results<Ok<Order>, NotFound> (Guid id, OrderService orders) =>
+     orders.GetOrder(id) is { } order ? TypedResults.Ok(order) : TypedResults.NotFound());
+ 
+diff --git a/src/OrderFlow.Core/Services/OrderService.cs b/src/OrderFlow.Core/Services/OrderService.cs
+index 524812a..c94d2bb 100644
+--- a/src/OrderFlow.Core/Services/OrderService.cs
++++ b/src/OrderFlow.Core/Services/OrderService.cs
+@@ -10,6 +10,34 @@ public sealed class OrderService(InMemoryOrderRepository repository, DiscountCal
+ 
+     public Order? GetOrder(Guid id) => repository.GetById(id);
+ 
++    public OrderSummary GetSummary() => Summarize(repository.GetAll());
++
++    /// <summary>Adds up the stored values of the given orders, overall and for every customer tier.</summary>
++    public static OrderSummary Summarize(IReadOnlyCollection<Order> orders)
++    {
++        ArgumentNullException.ThrowIfNull(orders);
++
++        var tiers = Enum.GetValues<CustomerTier>()
++            .Select(tier =>
++            {
++                var tierOrders = orders.Where(order => order.CustomerTier == tier).ToArray();
++                return new TierSummary(
++                    tier,
++                    tierOrders.Length,
++                    tierOrders.Sum(order => order.Subtotal),
++                    tierOrders.Sum(order => order.DiscountAmount),
++                    tierOrders.Sum(order => order.Total));
++            })
++            .ToArray();
++
++        return new OrderSummary(
++            orders.Count,
++            orders.Sum(order => order.Subtotal),
++            orders.Sum(order => order.DiscountAmount),
++            orders.Sum(order => order.Total),
++            tiers);
++    }
++
+     /// <summary>Validates the request, calculates its money, and stores it as a new Pending order.</summary>
+     /// <exception cref="OrderValidationException">The request breaks a business rule.</exception>
+     public Order CreateOrder(CreateOrderRequest request)
+diff --git a/tests/OrderFlow.Tests/OrderSummaryTests.cs b/tests/OrderFlow.Tests/OrderSummaryTests.cs
+new file mode 100644
+index 0000000..09de9d4
+--- /dev/null
++++ b/tests/OrderFlow.Tests/OrderSummaryTests.cs
+@@ -0,0 +1,88 @@
++using OrderFlow.Core.Models;
++using OrderFlow.Core.Repositories;
++using OrderFlow.Core.Services;
++
++namespace OrderFlow.Tests;
++
++public class OrderSummaryTests
++{
++    private static Order CreateOrder(CustomerTier tier, OrderStatus status, decimal subtotal, decimal discountAmount, decimal total) =>
++        new(Guid.NewGuid(), "learner@example.test", tier, status, [new OrderLine("Notebook", 1, subtotal)],
++            subtotal, discountAmount, total);
++
++    [Fact]
++    public void Summarize_WithNoOrders_ReturnsZerosAndEveryTier()
++    {
++        // Act
++        var summary = OrderService.Summarize([]);
++
++        // Assert
++        Assert.Equal(0, summary.OrderCount);
++        Assert.Equal(0m, summary.Subtotal);
++        Assert.Equal(0m, summary.DiscountAmount);
++        Assert.Equal(0m, summary.Total);
++        Assert.Equal([CustomerTier.Standard, CustomerTier.Silver, CustomerTier.Gold], summary.Tiers.Select(tier => tier.Tier));
++        Assert.All(summary.Tiers, tier =>
++        {
++            Assert.Equal(0, tier.OrderCount);
++            Assert.Equal(0m, tier.Total);
++        });
++    }
++
++    [Fact]
++    public void Summarize_AddsStoredValuesWithoutRecalculating()
++    {
++        // Arrange: the Standard order carries a discount the calculator would never produce.
++        Order[] orders =
++        [
++            CreateOrder(CustomerTier.Standard, OrderStatus.Pending, 20.00m, 1.00m, 19.00m),
++            CreateOrder(CustomerTier.Gold, OrderStatus.Completed, 50.00m, 5.00m, 45.00m),
++            CreateOrder(CustomerTier.Gold, OrderStatus.Cancelled, 10.00m, 1.00m, 9.00m),
++        ];
++
++        // Act
++        var summary = OrderService.Summarize(orders);
++
++        // Assert
++        Assert.Equal(3, summary.OrderCount);
++        Assert.Equal(80.00m, summary.Subtotal);
++        Assert.Equal(7.00m, summary.DiscountAmount);
++        Assert.Equal(73.00m, summary.Total);
++
++        var standard = summary.Tiers.Single(tier => tier.Tier == CustomerTier.Standard);
++        Assert.Equal(new TierSummary(CustomerTier.Standard, 1, 20.00m, 1.00m, 19.00m), standard);
++
++        var gold = summary.Tiers.Single(tier => tier.Tier == CustomerTier.Gold);
++        Assert.Equal(new TierSummary(CustomerTier.Gold, 2, 60.00m, 6.00m, 54.00m), gold);
++    }
++
++    [Fact]
++    public void Summarize_TierWithNoOrders_ReportsZeros()
++    {
++        // Arrange
++        Order[] orders = [CreateOrder(CustomerTier.Gold, OrderStatus.Pending, 50.00m, 5.00m, 45.00m)];
++
++        // Act
++        var summary = OrderService.Summarize(orders);
++
++        // Assert
++        Assert.Equal(new TierSummary(CustomerTier.Silver, 0, 0m, 0m, 0m), summary.Tiers.Single(tier => tier.Tier == CustomerTier.Silver));
++    }
++
++    [Fact]
++    public void GetSummary_SummarizesEveryStoredOrder()
++    {
++        // Arrange
++        var repository = new InMemoryOrderRepository(SeedData.CreateOrders(new DiscountCalculator()));
++        var service = new OrderService(repository, new DiscountCalculator());
++        var orders = repository.GetAll();
++
++        // Act
++        var summary = service.GetSummary();
++
++        // Assert
++        Assert.Equal(6, summary.OrderCount);
++        Assert.Equal(orders.Sum(order => order.Total), summary.Total);
++        Assert.All(summary.Tiers, tier => Assert.Equal(2, tier.OrderCount));
++    }
++}
+diff --git a/tests/OrderFlow.Tests/OrdersApiTests.cs b/tests/OrderFlow.Tests/OrdersApiTests.cs
+index f66de4f..c6277da 100644
+--- a/tests/OrderFlow.Tests/OrdersApiTests.cs
++++ b/tests/OrderFlow.Tests/OrdersApiTests.cs
+@@ -184,6 +184,25 @@ public sealed class OrdersApiTests : IDisposable
+         Assert.Equal(6, orders.GetArrayLength());
+     }
+ 
++    [Fact]
++    public async Task GetSummary_ReturnsTotalsForSeedOrders()
++    {
++        var orders = await _client.GetFromJsonAsync<JsonElement>("/orders");
++
++        var response = await _client.GetAsync("/orders/summary");
++
++        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
++        using var body = await ReadJsonAsync(response);
++        var summary = body.RootElement;
++        Assert.Equal(6, summary.GetProperty("orderCount").GetInt32());
++        Assert.Equal(
++            orders.EnumerateArray().Sum(order => order.GetProperty("total").GetDecimal()),
++            summary.GetProperty("total").GetDecimal());
++        Assert.Equal(
++            ["Standard", "Silver", "Gold"],
++            summary.GetProperty("tiers").EnumerateArray().Select(tier => tier.GetProperty("tier").GetString()));
++    }
++
+     private Task<HttpResponseMessage> PostJsonAsync(string json) =>
+         _client.PostAsync("/orders", new StringContent(json, Encoding.UTF8, "application/json"));
+ 
