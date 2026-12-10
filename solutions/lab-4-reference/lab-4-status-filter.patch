@@ -1,0 +1,140 @@
+diff --git a/README.md b/README.md
+index aa98ab2..dd24ad6 100644
+--- a/README.md
++++ b/README.md
+@@ -258,7 +258,7 @@ bash ./scripts/smoke-test.sh
+ | `GET /orders` | `200` with all orders: the six sample orders first, then created orders in creation order |
+ | `GET /orders/{id}` | `200` with the order; `404` if no order has that id or the id is not a GUID |
+ | `POST /orders` | `201` with the created order and a `Location` header; `400` with a problem description for invalid or unreadable input |
+-| `GET /orders/summary` | `200` with `orderCount`, `subtotal`, `discountAmount`, `total`, and a `tiers` list with the same totals for `Standard`, `Silver`, and `Gold` |
++| `GET /orders/summary` | `200` with `orderCount`, `subtotal`, `discountAmount`, `total`, and a `tiers` list with the same totals for `Standard`, `Silver`, and `Gold`. Optional `?status=` limits it to one status (any letter case); an empty or unknown status returns `400` |
+ 
+ A create request has `customerEmail`, `customerTier`, and `lines`; each line has `productName`, `quantity`, and `unitPrice`. The server assigns the `id`, sets `status` to `Pending`, and calculates `subtotal`, `discountAmount`, and `total`; values for those fields in a request are ignored.
+ 
+diff --git a/src/OrderFlow.Api/OrderFlow.Api.http b/src/OrderFlow.Api/OrderFlow.Api.http
+index 5d0d040..5b81968 100644
+--- a/src/OrderFlow.Api/OrderFlow.Api.http
++++ b/src/OrderFlow.Api/OrderFlow.Api.http
+@@ -69,3 +69,8 @@ Content-Type: application/json
+ # Expected: 200 OK. orderCount, subtotal, discountAmount, and total for all orders,
+ # and a tiers list with Standard, Silver, and Gold.
+ GET {{baseUrl}}/orders/summary
++
++### 9. Get the summary for completed orders only
++# Expected: 200 OK with orderCount 2 for the sample data. Try Pending, Processing, or Cancelled.
++# An unknown status such as Shipped returns 400 Bad Request.
++GET {{baseUrl}}/orders/summary?status=Completed
+diff --git a/src/OrderFlow.Api/Program.cs b/src/OrderFlow.Api/Program.cs
+index 42b8fff..0ddda6d 100644
+--- a/src/OrderFlow.Api/Program.cs
++++ b/src/OrderFlow.Api/Program.cs
+@@ -32,7 +32,26 @@ app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }));
+ 
+ app.MapGet("/orders", (OrderService orders) => TypedResults.Ok(orders.GetOrders()));
+ 
+-app.MapGet("/orders/summary", (OrderService orders) => TypedResults.Ok(orders.GetSummary()));
++app.MapGet("/orders/summary", Results<Ok<OrderSummary>, ValidationProblem> (HttpRequest request, OrderService orders) =>
++{
++    if (!request.Query.TryGetValue("status", out var statusValues))
++    {
++        return TypedResults.Ok(orders.GetSummary());
++    }
++
++    // Only exact status names are accepted (any letter case); numbers and empty values are rejected.
++    var status = Enum.GetValues<OrderStatus>()
++        .Where(value => string.Equals(value.ToString(), statusValues.ToString(), StringComparison.OrdinalIgnoreCase))
++        .Cast<OrderStatus?>()
++        .FirstOrDefault();
++
++    return status is null
++        ? TypedResults.ValidationProblem(new Dictionary<string, string[]>
++        {
++            ["status"] = ["Status must be Pending, Processing, Completed, or Cancelled."],
++        })
++        : TypedResults.Ok(orders.GetSummary(status));
++});
+ 
+ app.MapGet("/orders/{id:guid}", Results<Ok<Order>, NotFound> (Guid id, OrderService orders) =>
+     orders.GetOrder(id) is { } order ? TypedResults.Ok(order) : TypedResults.NotFound());
+diff --git a/src/OrderFlow.Core/Services/OrderService.cs b/src/OrderFlow.Core/Services/OrderService.cs
+index c94d2bb..155e4a0 100644
+--- a/src/OrderFlow.Core/Services/OrderService.cs
++++ b/src/OrderFlow.Core/Services/OrderService.cs
+@@ -10,7 +10,11 @@ public sealed class OrderService(InMemoryOrderRepository repository, DiscountCal
+ 
+     public Order? GetOrder(Guid id) => repository.GetById(id);
+ 
+-    public OrderSummary GetSummary() => Summarize(repository.GetAll());
++    public OrderSummary GetSummary(OrderStatus? status = null)
++    {
++        var orders = repository.GetAll();
++        return Summarize(status is null ? orders : orders.Where(order => order.Status == status).ToArray());
++    }
+ 
+     /// <summary>Adds up the stored values of the given orders, overall and for every customer tier.</summary>
+     public static OrderSummary Summarize(IReadOnlyCollection<Order> orders)
+diff --git a/tests/OrderFlow.Tests/OrderSummaryTests.cs b/tests/OrderFlow.Tests/OrderSummaryTests.cs
+index 09de9d4..2a83988 100644
+--- a/tests/OrderFlow.Tests/OrderSummaryTests.cs
++++ b/tests/OrderFlow.Tests/OrderSummaryTests.cs
+@@ -85,4 +85,22 @@ public class OrderSummaryTests
+         Assert.Equal(orders.Sum(order => order.Total), summary.Total);
+         Assert.All(summary.Tiers, tier => Assert.Equal(2, tier.OrderCount));
+     }
++
++    [Fact]
++    public void GetSummary_WithStatus_IncludesOnlyMatchingOrders()
++    {
++        // Arrange
++        var repository = new InMemoryOrderRepository(SeedData.CreateOrders(new DiscountCalculator()));
++        var service = new OrderService(repository, new DiscountCalculator());
++        var cancelled = repository.GetById(SeedData.StandardCancelledOrderId)!;
++
++        // Act
++        var summary = service.GetSummary(OrderStatus.Cancelled);
++
++        // Assert
++        Assert.Equal(1, summary.OrderCount);
++        Assert.Equal(cancelled.Total, summary.Total);
++        Assert.Equal(1, summary.Tiers.Single(tier => tier.Tier == CustomerTier.Standard).OrderCount);
++        Assert.Equal(0, summary.Tiers.Single(tier => tier.Tier == CustomerTier.Gold).OrderCount);
++    }
+ }
+diff --git a/tests/OrderFlow.Tests/OrdersApiTests.cs b/tests/OrderFlow.Tests/OrdersApiTests.cs
+index c6277da..0425cb3 100644
+--- a/tests/OrderFlow.Tests/OrdersApiTests.cs
++++ b/tests/OrderFlow.Tests/OrdersApiTests.cs
+@@ -203,6 +203,33 @@ public sealed class OrdersApiTests : IDisposable
+             summary.GetProperty("tiers").EnumerateArray().Select(tier => tier.GetProperty("tier").GetString()));
+     }
+ 
++    [Theory]
++    [InlineData("Completed", 2)]
++    [InlineData("completed", 2)]
++    [InlineData("CANCELLED", 1)]
++    public async Task GetSummary_WithStatus_SummarizesMatchingOrdersOnly(string status, int expectedCount)
++    {
++        var response = await _client.GetAsync($"/orders/summary?status={status}");
++
++        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
++        using var body = await ReadJsonAsync(response);
++        Assert.Equal(expectedCount, body.RootElement.GetProperty("orderCount").GetInt32());
++        Assert.Equal(3, body.RootElement.GetProperty("tiers").GetArrayLength());
++    }
++
++    [Theory]
++    [InlineData("/orders/summary?status=Shipped")]
++    [InlineData("/orders/summary?status=")]
++    [InlineData("/orders/summary?status=1")]
++    public async Task GetSummary_WithUnknownOrEmptyStatus_ReturnsValidationProblem(string path)
++    {
++        var response = await _client.GetAsync(path);
++
++        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
++        using var body = await ReadJsonAsync(response);
++        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("status", out _));
++    }
++
+     private Task<HttpResponseMessage> PostJsonAsync(string json) =>
+         _client.PostAsync("/orders", new StringContent(json, Encoding.UTF8, "application/json"));
+ 
