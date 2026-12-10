@@ -78,13 +78,14 @@ If policy blocks forks or Copilot cloud agent, use the copy your facilitator pro
 
 These steps are the same on Windows and Linux, and need no terminal commands.
 
-1. **Install the recommended extensions.** Open the Extensions view, type `@recommended`, and install **C#** and **REST Client** under **Workspace Recommendations**, subject to your organization's policy.
-2. **Start the API.** Open **Run and Debug**, select **OrderFlow API**, and select **Start Debugging** (or press `F5`). VS Code first runs the **Build OrderFlow** task, then starts the API. Wait until the Debug Console shows `Now listening on: http://localhost:5050`. If the build fails, the API does not start; read the error in the Terminal panel.
-3. **Open the requests.** In the Explorer, open `src/OrderFlow.Api/OrderFlow.Api.http`. Each request has a numbered heading and a **Send Request** link above it.
-4. **Send requests 1, 2, and 3.** Select **Send Request** above **1. Health check**, then **2. List all orders**, then **3. Get one sample order**. The response opens in a pane beside the file, showing the status line, headers, and formatted JSON.
-5. **Create, then read back.** Send **4. Create an order**, then **5. Get the order you just created**. Request 5 uses the `id` from request 4's response automatically, so there is nothing to copy.
-6. **Stop, then test.** Select **Stop** (red square) in the debug toolbar. Then choose **Terminal > Run Task... > Test OrderFlow**. The task builds the solution, runs the tests, and reports the result in the Terminal panel.
-7. **After changing code,** start **OrderFlow API** again before sending more requests. Restarting restores the six sample orders and forgets the orders you created, so send request 4 again before request 5.
+1. **Trust your copy.** When VS Code asks whether you trust the authors of the files in this folder, choose to trust it: it is your own clone. If the status bar shows **Restricted Mode**, select it and choose **Trust**. In Restricted Mode, VS Code disables debugging, tasks, Copilot Chat, and extensions such as REST Client, so none of the steps below work.
+2. **Install the recommended extensions.** Open the Extensions view, type `@recommended`, and install **C#** and **REST Client** under **Workspace Recommendations**, subject to your organization's policy.
+3. **Start the API.** Open **Run and Debug**, select **OrderFlow API**, and select **Start Debugging** (or press `F5`). VS Code first runs the **Build OrderFlow** task, then starts the API. Wait until the Debug Console shows `Now listening on: http://localhost:5050`. If the build fails, the API does not start; read the error in the Terminal panel.
+4. **Open the requests.** In the Explorer, open `src/OrderFlow.Api/OrderFlow.Api.http`. Each request has a numbered heading and a **Send Request** link above it.
+5. **Send requests 1, 2, and 3.** Select **Send Request** above **1. Health check**, then **2. List all orders**, then **3. Get one sample order**. The response opens in a pane beside the file, showing the status line, headers, and formatted JSON.
+6. **Create, then read back.** Send **4. Create an order**, then **5. Get the order you just created**. Request 5 uses the `id` from request 4's response automatically, so there is nothing to copy.
+7. **Stop, then test.** Select **Stop** (red square) in the debug toolbar. Then choose **Terminal > Run Task... > Test OrderFlow**. The task builds the solution, runs the tests, and reports the result in the Terminal panel.
+8. **After changing code,** start **OrderFlow API** again before sending more requests. Restarting restores the six sample orders and forgets the orders you created, so send request 4 again before request 5.
 
 Always stop the API before building or running tests. On Windows, a running API locks its files and the build fails with a "file in use" or "could not copy" error. The labs do not use hot reload.
 
@@ -371,7 +372,8 @@ Without Copilot access or network access, you can still read the code, make the 
 
 | Symptom | What to do |
 | --- | --- |
-| No **Send Request** links | Check that REST Client is installed and enabled and that the editor's language mode (bottom right) is **HTTP**; otherwise use the command-line fallback |
+| Status bar shows **Restricted Mode**; no debugging, tasks, or Copilot Chat | Select **Restricted Mode** and choose **Trust** for your own clone |
+| No **Send Request** links | Check that the folder is trusted, that REST Client is installed and enabled, and that the editor's language mode (bottom right) is **HTTP**; otherwise use the command-line fallback |
 | "Connection refused" or no response | Start **OrderFlow API** and wait for `Now listening on: http://localhost:5050`; the `@baseUrl` in the `.http` file must match |
 | Request 5 shows `createOrder` in the URL, or returns `404` | Send request 4 first. After a restart, send request 4 again |
 | **OrderFlow API** is missing or fails before starting | Open the repository root folder, not a subfolder; check that the C# extension and .NET 10 SDK are installed; read the build output in the Terminal panel |
@@ -391,5 +393,15 @@ Never use destructive reset commands to recover from a lab. Commit or stash your
 ## Facilitator readiness
 
 The [facilitator guide](labs/facilitator.md) has the preflight checklist, the environments and measurements recorded for this starter, expected evidence for each lab, the Lab 4 steering message, and the readiness gates that are still open. Keep the starter branch unsolved: rehearse fixes in a separate copy.
+
+**Measured performance.** These figures come from one reference laptop (Intel Core Ultra 7 268V), with NuGet packages already cached:
+
+| | Windows 11, PowerShell 7.6 | Ubuntu 26.04 on WSL 2, Bash 5.3 |
+| --- | --- | --- |
+| Fresh clone to passing tests | 8.1 to 10.9 s | 6.9 to 8.0 s |
+| Each warm build | 1.30 to 1.73 s | 0.87 to 1.04 s |
+| Each warm test run | 2.13 to 2.26 s | 1.77 to 1.92 s |
+
+The workshop targets are under 60 seconds from clone to passing tests and under 5 seconds for each warm build or test run. A first restore without cached packages downloads about 100 MB and took 4 to 7 seconds on that network. The [facilitator guide](labs/facilitator.md#reference-environments-and-measurements) records the exact conditions and every individual run.
 
 Spec Kit is a possible follow-on session, not a prerequisite or part of this lab.
