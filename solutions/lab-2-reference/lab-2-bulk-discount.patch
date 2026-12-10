@@ -1,0 +1,98 @@
+diff --git a/src/OrderFlow.Core/Services/DiscountCalculator.cs b/src/OrderFlow.Core/Services/DiscountCalculator.cs
+index b26c13b..2b8f7b1 100644
+--- a/src/OrderFlow.Core/Services/DiscountCalculator.cs
++++ b/src/OrderFlow.Core/Services/DiscountCalculator.cs
+@@ -8,6 +8,10 @@ namespace OrderFlow.Core.Services;
+ /// </summary>
+ public sealed class DiscountCalculator
+ {
++    private const int BulkQuantityThreshold = 10;
++    private const decimal BulkDiscountRate = 0.10m;
++    private const decimal MaximumDiscountRate = 0.15m;
++
+     public DiscountResult Calculate(CustomerTier tier, IReadOnlyCollection<OrderLine> lines)
+     {
+         ArgumentNullException.ThrowIfNull(lines);
+@@ -17,7 +21,9 @@ public sealed class DiscountCalculator
+             throw new ArgumentException("Order lines cannot contain null entries.", nameof(lines));
+         }
+ 
+-        var rate = DiscountRule.ForTier(tier).Rate;
++        var totalQuantity = lines.Sum(line => line.Quantity);
++        var bulkRate = totalQuantity >= BulkQuantityThreshold ? BulkDiscountRate : 0m;
++        var rate = Math.Min(DiscountRule.ForTier(tier).Rate + bulkRate, MaximumDiscountRate);
+         var subtotal = lines.Sum(line => line.Quantity * line.UnitPrice);
+         var discountAmount = decimal.Round(subtotal * rate, 2, MidpointRounding.AwayFromZero);
+ 
+diff --git a/tests/OrderFlow.Tests/DiscountCalculatorTests.cs b/tests/OrderFlow.Tests/DiscountCalculatorTests.cs
+index b89eefb..61eec35 100644
+--- a/tests/OrderFlow.Tests/DiscountCalculatorTests.cs
++++ b/tests/OrderFlow.Tests/DiscountCalculatorTests.cs
+@@ -95,4 +95,67 @@ public class DiscountCalculatorTests
+         // Assert
+         Assert.Equal("lines", exception.ParamName);
+     }
++
++    [Theory]
++    [InlineData(9, 0.00)]
++    [InlineData(10, 0.10)]
++    [InlineData(11, 0.10)]
++    public void Calculate_StandardTier_AddsBulkRateFromTenItems(int quantity, decimal expectedRate)
++    {
++        // Arrange
++        OrderLine[] lines = [new("Gel pen", quantity, 1.00m)];
++
++        // Act
++        var result = _calculator.Calculate(CustomerTier.Standard, lines);
++
++        // Assert
++        Assert.Equal(expectedRate, result.DiscountRate);
++    }
++
++    [Fact]
++    public void Calculate_CountsQuantityAcrossAllLines()
++    {
++        // Arrange: 4 + 6 = 10 items, although no single line reaches 10.
++        OrderLine[] lines = [new("Notebook", 4, 12.50m), new("Sticky notes", 6, 4.10m)];
++
++        // Act
++        var result = _calculator.Calculate(CustomerTier.Standard, lines);
++
++        // Assert
++        Assert.Equal(0.10m, result.DiscountRate);
++        Assert.Equal(74.60m, result.Subtotal);
++        Assert.Equal(7.46m, result.DiscountAmount);
++        Assert.Equal(67.14m, result.Total);
++    }
++
++    [Theory]
++    [InlineData(CustomerTier.Silver)]
++    [InlineData(CustomerTier.Gold)]
++    public void Calculate_BulkDiscountIsCappedAtFifteenPercent(CustomerTier tier)
++    {
++        // Arrange: Silver 5% + 10% = 15%; Gold 10% + 10% = 20%, capped to 15%.
++        OrderLine[] lines = [new("Gel pen", 10, 10.00m)];
++
++        // Act
++        var result = _calculator.Calculate(tier, lines);
++
++        // Assert
++        Assert.Equal(0.15m, result.DiscountRate);
++        Assert.Equal(15.00m, result.DiscountAmount);
++        Assert.Equal(85.00m, result.Total);
++    }
++
++    [Fact]
++    public void Calculate_BulkDiscountRoundsMidpointAwayFromZeroOnce()
++    {
++        // Arrange: 15% of 7.50 is 1.125, which banker's rounding would make 1.12.
++        OrderLine[] lines = [new("Eraser", 10, 0.75m)];
++
++        // Act
++        var result = _calculator.Calculate(CustomerTier.Silver, lines);
++
++        // Assert
++        Assert.Equal(1.13m, result.DiscountAmount);
++        Assert.Equal(6.37m, result.Total);
++    }
+ }
