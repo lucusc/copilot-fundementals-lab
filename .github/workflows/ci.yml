@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (PowerShell)
+            os: windows-latest
+            shell: pwsh
+          - name: Linux (Bash)
+            os: ubuntu-24.04
+            shell: bash
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up .NET from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Show SDK
+        run: dotnet --version
+
+      - name: Restore
+        run: dotnet restore ./OrderFlow.sln
+
+      - name: Build
+        run: dotnet build ./OrderFlow.sln --no-restore
+
+      - name: Test
+        run: dotnet test ./OrderFlow.sln --no-build
+
+      - name: API smoke test (PowerShell)
+        if: runner.os == 'Windows'
+        run: ./scripts/smoke-test.ps1
+
+      - name: API smoke test (Bash)
+        if: runner.os == 'Linux'
+        run: bash ./scripts/smoke-test.sh

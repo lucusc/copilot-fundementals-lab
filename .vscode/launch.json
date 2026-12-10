@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "OrderFlow API",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Build OrderFlow",
+      "program": "${workspaceFolder}/src/OrderFlow.Api/bin/Debug/net10.0/OrderFlow.Api.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/src/OrderFlow.Api",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5050"
+      },
+      "console": "internalConsole",
+      "stopAtEntry": false
+    }
+  ]
+}

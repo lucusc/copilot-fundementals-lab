@@ -1,0 +1,66 @@
+# OrderFlow API requests for the VS Code REST Client extension (humao.rest-client).
+#
+# Before you send anything:
+#   1. Open Run and Debug, choose "OrderFlow API", and start debugging (F5).
+#   2. Wait for "Now listening on: http://localhost:5050" in the Debug Console.
+#   3. Click "Send Request" above a request. The response opens in a pane beside this file.
+#
+# Requests 1, 2, 3, 6, and 7 work on their own, in any order.
+# Request 5 reads the id returned by request 4, so send request 4 first.
+# Restarting the API restores the six sample orders and forgets orders you created,
+# so send request 4 again after every restart.
+#
+# Stop debugging (Shift+F5 or the red square) before you build or run tests.
+
+@baseUrl = http://localhost:5050
+@seedOrderId = 10000000-0000-0000-0000-000000000003
+
+### 1. Health check
+# Expected: 200 OK and a body of status "ok".
+GET {{baseUrl}}/health
+
+### 2. List all orders
+# Expected: 200 OK and the six sample orders, followed by any orders you created since the last restart.
+GET {{baseUrl}}/orders
+
+### 3. Get one sample order
+# Expected: 200 OK. A Gold customer with 12 items:
+# subtotal 126.75, discountAmount 12.68 (10%), total 114.07.
+GET {{baseUrl}}/orders/{{seedOrderId}}
+
+### 4. Create an order - send this before request 5
+# Expected: 201 Created, a Location header, and status "Pending".
+# Silver tier: subtotal 25.00, discountAmount 1.25 (5%), total 23.75.
+# You can change the quantity, unitPrice, or customerTier values and send again.
+# @name createOrder
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "customerEmail": "learner@example.test",
+  "customerTier": "Silver",
+  "lines": [
+    { "productName": "Notebook", "quantity": 2, "unitPrice": 12.50 }
+  ]
+}
+
+### 5. Get the order you just created
+# Expected: 200 OK with the same id as the response to request 4.
+# A 404, or a URL that still shows the createOrder variable, means request 4
+# has not been sent since the API started. Send request 4, then this one again.
+GET {{baseUrl}}/orders/{{createOrder.response.body.$.id}}
+
+### 6. Ask for an order that does not exist
+# Expected: 404 Not Found. This is the correct answer, not a setup problem.
+GET {{baseUrl}}/orders/00000000-0000-0000-0000-000000000000
+
+### 7. See a validation error
+# Expected: 400 Bad Request. The errors section explains that an order needs at least one line.
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "customerEmail": "learner@example.test",
+  "customerTier": "Silver",
+  "lines": []
+}
