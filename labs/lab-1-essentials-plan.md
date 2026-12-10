@@ -21,7 +21,7 @@ Today, `OrderService.CreateOrder(...)` accepts a quantity of `0` or a negative n
 
 ## 1. Check your setup (2 minutes)
 
-Open the Chat view and look at the controls in the chat input. Names can vary slightly between VS Code versions and organization settings. If the status bar shows **Restricted Mode**, trust the folder first (see the [README](../README.md#start-and-explore-in-vs-code)); Copilot Chat is disabled until you do.
+Open the Chat view and look at the controls in the chat input. Names can vary slightly between VS Code versions and organization settings. If the status bar shows **Restricted Mode**, review the repository and your policy before deciding to trust it (see the [README](../README.md#start-and-explore-in-vs-code)); Copilot Chat is disabled while it remains restricted.
 
 1. **Session Target**: choose **Copilot**.
 2. **Agent picker**: confirm you can see **Ask**, **Agent**, and **Plan**.

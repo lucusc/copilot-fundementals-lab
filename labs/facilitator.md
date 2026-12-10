@@ -28,7 +28,7 @@ Keep the branch participants start from **unsolved**. Rehearse fixes, reference 
 
 ### On the day
 
-- [ ] Each participant opens their clone and **trusts the folder**. In Restricted Mode, VS Code disables debugging, tasks, Copilot Chat, and REST Client.
+- [ ] Each participant reviews the repository and their policy before deciding whether to **trust the folder**. Cloning does not establish trust. In Restricted Mode, VS Code disables debugging, tasks, Copilot Chat, and REST Client; use a facilitator-reviewed copy if trust cannot be granted.
 - [ ] Each participant runs **Test OrderFlow** once while online, so packages are restored and cached.
 - [ ] Ports 5050 (debugging and the command line) and 5055 (smoke tests) are free.
 - [ ] In forks: the **Actions** tab is enabled and **Issues** are turned on (forks can start with both off).
@@ -128,10 +128,25 @@ Never use `git reset --hard`, `git clean`, or delete a participant's clone. Save
 | `git apply --check` reports a conflict | The participant's files differ from the starter. Stash first, or apply on a fresh clone |
 | Build fails with "file in use" on Windows | Stop debugging, then build or run **Test OrderFlow** again |
 | Request 5 returns `404` or shows `createOrder` in the URL | Send request 4 first; after every API restart, send it again |
-| No **Send Request** links, no debugging, or no Copilot Chat | Check for **Restricted Mode** in the status bar and trust the folder; check that the extensions are enabled |
+| No **Send Request** links, no debugging, or no Copilot Chat | Check for **Restricted Mode** and extension availability; the participant must review the contents and policy before making the trust decision |
 | Lab 3 files have no effect | Check paths, file-name case, and frontmatter; start a new chat; look at **References** in the response |
 | Fork, Actions, or cloud agent blocked | Use the [instructor fallback](lab-4-agents-surfaces.md#instructor-fallback); do not change organization policy during the session |
 | GitHub Copilot app unavailable on a participant's OS | Demonstrate it from a supported machine; the labs do not depend on it |
+
+## Workflow verification
+
+Both workflow files were inspected directly and passed **actionlint 1.7.12** on 2026-12-10. ShellCheck was not installed; Bash syntax (`bash -n`) and actual script execution were checked separately. This is syntax and configuration evidence, not a hosted Actions run.
+
+| File | Verified configuration |
+| --- | --- |
+| [CI](../.github/workflows/ci.yml) | `push`, `pull_request`, and manual triggers; `contents: read`; two matrix entries, `windows-latest` / `pwsh` and `ubuntu-24.04` / `bash`; `fail-fast: false`; 15-minute timeout. Both entries restore, build with `--no-restore`, test with `--no-build`, then invoke their native real-process smoke script. All commands use the default Debug configuration. |
+| [Copilot setup](../.github/workflows/copilot-setup-steps.yml) | A single job named exactly `copilot-setup-steps`, on Linux (`ubuntu-latest`), with `contents: read` and a 15-minute timeout; checkout, SDK setup from the same `global.json`, and Bash `dotnet restore`. No secrets or extra runtime services. |
+
+The referenced `actions/checkout@v7` and `actions/setup-dotnet@v6` tags were resolved successfully through GitHub's API. Setup uses only the supported job settings from [GitHub's environment setup documentation](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/customize-cloud-agent/customize-the-agent-environment). The setup file must be on the default branch and applies only to agents running on GitHub Actions, not cloud sandboxes. A failing setup step stops later setup steps but does not prevent the agent from starting, so review the setup logs as well as CI.
+
+The CI command sequence and both smoke scripts passed locally on Windows and Linux with **44 discovered tests, none skipped**. Deliberately changing the health response in disposable copies made each smoke script exit `1`, print the API log, and stop its owned server. A checkout path containing spaces also passed on both platforms after fixing PowerShell's DLL argument quoting.
+
+**Hosted execution remains unverified.** No run exists for this local implementation branch, and it has not been pushed. Once publication is authorized, push the branch and inspect both named CI jobs. After the setup file reaches the default branch, run **Copilot Setup Steps** and inspect a real agent's setup log. Enabling Actions or cloud agent in a fork remains the owner's policy decision.
 
 ## Reference environments and measurements
 
@@ -142,25 +157,22 @@ Measured on one laptop, on 2026-12-10. Windows ran natively. Linux ran in WSL 2 
 | Operating system | Windows 11 Enterprise 10.0.26300 | Ubuntu 26.04.1 LTS on WSL 2, kernel 6.18.58.1 |
 | Hardware | Intel Core Ultra 7 268V, 8 cores, 31.7 GB RAM | Same CPU, 8 vCPUs, 15 GB RAM allocated to WSL |
 | Shell | PowerShell 7.6.11 | Bash 5.3.9 |
-| .NET SDK used | 10.0.405 (8.0.428 also installed) | 10.0.300 in `~/.dotnet` for timings; the README commands also passed with Ubuntu's packaged SDK 10.0.115 |
+| .NET SDK used | 10.0.405 | 10.0.300 |
 | Git, HTTP client | Git 2.56.1.windows.1, `Invoke-RestMethod` | Git 2.53.0, curl 8.18.0 |
-| VS Code | 1.149.0, C# 11.10.7, REST Client 0.25.1 | Not installed in Linux |
-| Package source | An organization NuGet feed proxy configured at user level; nuget.org was not reachable from this network | nuget.org |
+| VS Code | 1.150.0; fresh rehearsal clone observed in Restricted Mode | No Linux extension/debugger session executed |
 
 The repository has no `nuget.config`, so restores use each machine's own NuGet configuration.
 
-**Method.** Each run started from a fresh clone of a local Git bundle of this branch (67 KB, 56 files), so the clone time excludes the network. For comparison, an HTTPS clone of the current `main` from GitHub took 2.23 s on the Windows machine. The commands were the README commands: `dotnet restore ./OrderFlow.sln`, `dotnet build ./OrderFlow.sln --no-restore`, and `dotnet test ./OrderFlow.sln --no-build`. Each was timed end to end. "Warm" means a second and later run in the same clone. Cold restores used empty, isolated package and HTTP-cache folders; the user's NuGet cache was not cleared.
+**Method.** These are the latest recheck measurements, on 2026-12-10, in fresh disposable clones whose paths contained spaces. Windows cloned the local worktree's committed repository; Linux cloned a local repository imported from a Git bundle. The small pending repair diff was applied in each copy before the build and is included in elapsed clone-to-tests time. No network clone transfer is included. The stopwatch started immediately before clone and stopped after successful tests. The commands were `dotnet restore OrderFlow.sln`, `dotnet build OrderFlow.sln --no-restore`, and `dotnet test OrderFlow.sln --no-build`, in Debug. Individual timings surround the complete processes, not test-framework duration alone. "Warm" means a second and later run in the same clone. Cold restores used empty, isolated `NUGET_PACKAGES` and `NUGET_HTTP_CACHE_PATH` folders plus `--no-http-cache`; the user's NuGet cache was not cleared.
 
 | Measurement | Target | Windows - PowerShell | Linux - Bash |
 | --- | --- | --- | --- |
-| Clone to passing tests, packages cached | < 60 s | **8.11 s** (clone 0.52, restore 1.08, build 2.48, test 4.01) | **8.00 s** (clone 0.13, restore 1.65, build 4.00, test 2.18) |
-| The same, after `dotnet build-server shutdown` | < 60 s | **10.90 s** (clone 0.27, restore 1.51, build 5.08, test 4.02) | **6.87 s** (clone 0.08, restore 1.20, build 3.52, test 2.03) |
-| Warm `dotnet build --no-restore`, 5 runs | < 5 s each | 1.37, 1.30, 1.30, 1.45, 1.44 s | 1.04, 0.99, 0.91, 0.89, 0.87 s |
-| Warm build after touching `OrderService.cs`, 5 runs | < 5 s each | 1.57, 1.73, 1.51, 1.54, 1.45 s | 1.04, 1.03, 1.03, 0.92, 0.93 s |
-| Warm `dotnet test --no-build`, 5 runs | < 5 s each | 2.22, 2.14, 2.26, 2.13, 2.13 s | 1.92, 1.81, 1.89, 1.77, 1.78 s |
-| Cold restore, empty package and HTTP cache | Recorded only | 6.22 s, about 100 MB | 3.92 s, 103 MB |
+| Local clone to passing tests, packages cached | Diagnostic only; HTTPS gate open | **5.813 s** (clone 0.398, restore 1.083, build 1.994, test 2.224, plus patch/process overhead) | **8.490 s** (clone 0.014, restore 2.060, build 3.948, test 2.460, plus patch/process overhead) |
+| Warm `dotnet build --no-restore`, 3 runs | < 5 s each | 1.282, 1.294, 1.394 s | 1.162, 0.982, 0.975 s |
+| Warm `dotnet test --no-build`, 3 runs | < 5 s each | 2.294, 2.185, 2.081 s | 2.106, 1.904, 1.894 s |
+| Cold restore, empty package and HTTP cache | Recorded only | 6.426 s | 2.362 s |
 
-Every target was met on both platforms. The one build above 5 s (5.08 s) was the very first build in a fresh clone, after the build servers had been stopped. It is included in the clone-to-tests time, which met its target. Timings from shared CI runners are diagnostic only and do not replace these measurements.
+Every measured warm build and test met the 5-second target on both environments. Local clone-to-tests was under 60 seconds, but **the network-inclusive HTTPS clone-to-tests gate is still open**; measuring a different branch or adding an unrelated clone timing would not establish it. Once the implementation is published, measure its actual HTTPS clone through passing tests on both target machines. Shared CI runner timings are diagnostic only and do not replace developer-machine measurements.
 
 ## Readiness gates
 
@@ -169,15 +181,19 @@ Every target was met on both platforms. The one build above 5 s (5.08 s) was the
 | Restore, build, and test from a fresh clone with the README commands | Verified on both | 44 passed, 0 skipped, 0 warnings, in PowerShell and in Bash |
 | All endpoints over real HTTP | Verified on both | README request snippets and both smoke scripts against the running API |
 | Intentional gaps present | Verified on both | Quantity `0` returns `201`; `/orders/summary` returns `404`; no customization files |
-| Reference solutions fail first, then pass | Verified on Windows | Rehearsed in separate clones: Lab 1 5 failures then 50 passed; Lab 2 6 failures then 51; Lab 4 49 then 56 |
+| Lab 1 and Lab 2 references fail first, then pass | Verified on both | Separate clones and TRX counters: Lab 1 5 failures then 50 passed; Lab 2 6 failures then 51 passed |
+| Lab 4 reference stages | Verified on both | Unfiltered summary: 49 passed; after status steering: 56 passed |
 | Reference patches apply | Verified on both | `git apply --check` passes on the starter; all four together give 69 passing tests |
 | Lab 3 copy commands | Verified on both | Files arrive as UTF-8 without BOM and with LF line endings, frontmatter intact |
-| Performance targets | Verified on both | See the table above |
-| Smoke-test failure handling | Verified on Windows | A deliberately broken copy made the script exit 1, print the server log, and leave no process running |
-| Workspace Trust prompt | Observed on Windows | A fresh clone opened in Restricted Mode with debugging, Copilot Chat, and 21 extensions disabled or limited; the README now tells participants to trust their clone |
-| VS Code tasks, debug launch, REST Client sending and `createOrder` chaining, failing build stopping the launch | **Not verified** | Trusting the folder is the machine owner's decision and was not made during rehearsal. Next step: on Windows and on Linux, trust a fresh clone and follow the README's VS Code steps, including server-not-started, request-5-before-4, and stale-ID-after-restart |
-| CI workflow on GitHub (Windows and Linux jobs) | **Not verified** | Not run, because the branch has not been pushed. Next step: push or open a pull request and confirm both jobs pass |
-| Copilot setup steps | **Not verified** | Next step: merge to the default branch, then run **Copilot Setup Steps** from the Actions tab |
+| Warm performance | Verified on both | Every recorded warm command is below 5 seconds; see individual measurements above |
+| HTTPS clone to passing tests, cached packages | **Not verified** | Local clone measured only. Publish the implementation when authorized, then measure the actual HTTPS clone and commands end to end against the 60-second target |
+| Smoke-test failure handling and spaced paths | Verified on both | Broken health response caused exit 1, useful logs and cleanup; native scripts also passed from paths containing spaces |
+| Task arguments and launch environment | Verified on both, outside the UI | Executed both process-task argument arrays; launched the DLL using the launch configuration's working directory and environment; checked prepared JSON, returned-ID lookup, and stale ID after restart. This does not exercise the debugger or REST Client extension |
+| Workspace Trust | Observed on Windows | The fresh clone opened in Restricted Mode and reported Copilot disabled; the README explains that participants must review contents and policy before deciding trust |
+| VS Code tasks, debug launch, REST Client sending and `createOrder` chaining, failing build stopping the launch | **Not verified** | Rechecked in VS Code 1.150.0: the fresh clone remains in Restricted Mode. The machine owner must review and decide trust, then rehearse on Windows and Linux: all seven requests, server-not-started, request-5-before-4, stale-ID-after-restart, Stop before Test, and visible build/test failures. Do not select Debug Anyway after a failed build |
+| CI configuration | Verified statically and locally | Direct inspection, resolved action tags, actionlint, and native command sequences; see [workflow verification](#workflow-verification) |
+| CI workflow on GitHub (Windows and Linux jobs) | **Not verified** | No hosted run exists for the unpushed branch. Publish only when authorized, then confirm both named jobs pass |
+| Copilot setup steps | Structure and local Linux restore verified; **hosted run unverified** | Exact supported job and shared SDK selection inspected. After the file reaches the default branch, run **Copilot Setup Steps** from Actions and inspect an agent session's setup logs |
 | Copilot Chat behavior (plan card, Lab 3 customizations taking effect, read-only agent) | **Not verified** | Needs a live rehearsal with a signed-in Copilot account |
 | Cloud agent, steering, and **Approve and run workflows** in a fork | **Not verified** | Needs a fork with cloud agent enabled, or the instructor demonstration repository |
 | Copilot CLI and GitHub Copilot app discovery of Lab 3 files | **Not verified** | Check on the versions you will demonstrate |

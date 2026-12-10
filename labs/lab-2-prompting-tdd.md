@@ -50,7 +50,7 @@ Add a bulk discount by writing failing tests first, then the smallest change tha
 
 Why existing tests stay green: every existing calculator test uses fewer than 10 items, an empty order has 0 items, and a `null` line collection is rejected before any rate is calculated.
 
-If a new test passes before you change the calculator, it is not testing the new rule. Ask Copilot to explain why and fix the test.
+The new 9-item test should already pass: it protects behavior below the threshold. The new eligible bulk cases must fail before you change the calculator; if they pass, check that they actually exercise the missing rule.
 
 ## 3. Green: implement the minimum (4 minutes)
 

@@ -66,7 +66,7 @@ if (Test-Listening) {
     throw "Something is already answering on $baseUrl. Stop it or pass -Port with a free port."
 }
 
-$server = Start-Process -FilePath 'dotnet' -ArgumentList @($dll, '--urls', $baseUrl) `
+$server = Start-Process -FilePath 'dotnet' -ArgumentList @("`"$dll`"", '--urls', $baseUrl) `
     -WorkingDirectory (Split-Path -Parent $dll) -PassThru -NoNewWindow `
     -RedirectStandardOutput $logFile -RedirectStandardError $errFile
 

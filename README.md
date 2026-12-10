@@ -2,7 +2,7 @@
 
 Learn GitHub Copilot fundamentals by working on **OrderFlow**, a small .NET 10 order and discount application. You use VS Code for the hands-on labs, and the facilitator demonstrates the GitHub Copilot app and CLI so you can compare surfaces.
 
-Everything works on **Windows and Linux**. The main path uses VS Code's **REST Client** extension: open a prepared `.http` file and select **Send Request**, without typing API commands. PowerShell (Windows) and Bash (Linux) commands are documented as a fallback.
+The starter targets **Windows and Linux**. The main path uses VS Code's **REST Client** extension: open a prepared `.http` file and select **Send Request**, without typing API commands. PowerShell (Windows) and Bash (Linux) commands are documented as a fallback. Build, tests, and real HTTP checks have passed locally on both platforms; hosted CI and the complete VS Code walkthrough still have [readiness gates](labs/facilitator.md#readiness-gates).
 
 The starter builds and its tests pass, while leaving four bounded tasks for you. It uses synthetic data and an in-memory store: no Docker, database, Azure subscription, or application secrets.
 
@@ -78,9 +78,9 @@ If policy blocks forks or Copilot cloud agent, use the copy your facilitator pro
 
 These steps are the same on Windows and Linux, and need no terminal commands.
 
-1. **Trust your copy.** When VS Code asks whether you trust the authors of the files in this folder, choose to trust it: it is your own clone. If the status bar shows **Restricted Mode**, select it and choose **Trust**. In Restricted Mode, VS Code disables debugging, tasks, Copilot Chat, and extensions such as REST Client, so none of the steps below work.
+1. **Review Workspace Trust.** Inspect the repository and decide whether you trust its authors and contents before enabling execution. Cloning a repository does not make it safe. If you trust this copy and your policy allows it, accept VS Code's trust prompt, or select **Restricted Mode** in the status bar to manage trust. Otherwise keep Restricted Mode and ask your facilitator for a reviewed copy; do not bypass the restriction. Restricted Mode disables debugging, tasks, Copilot Chat, and extensions such as REST Client.
 2. **Install the recommended extensions.** Open the Extensions view, type `@recommended`, and install **C#** and **REST Client** under **Workspace Recommendations**, subject to your organization's policy.
-3. **Start the API.** Open **Run and Debug**, select **OrderFlow API**, and select **Start Debugging** (or press `F5`). VS Code first runs the **Build OrderFlow** task, then starts the API. Wait until the Debug Console shows `Now listening on: http://localhost:5050`. If the build fails, the API does not start; read the error in the Terminal panel.
+3. **Start the API.** Open **Run and Debug**, select **OrderFlow API**, and select **Start Debugging** (or press `F5`). VS Code first runs the **Build OrderFlow** task, then starts the API. Wait until the Debug Console shows `Now listening on: http://localhost:5050`. If the build fails, read and resolve the error in the Terminal panel; do not choose **Debug Anyway** and run stale output.
 4. **Open the requests.** In the Explorer, open `src/OrderFlow.Api/OrderFlow.Api.http`. Each request has a numbered heading and a **Send Request** link above it.
 5. **Send requests 1, 2, and 3.** Select **Send Request** above **1. Health check**, then **2. List all orders**, then **3. Get one sample order**. The response opens in a pane beside the file, showing the status line, headers, and formatted JSON.
 6. **Create, then read back.** Send **4. Create an order**, then **5. Get the order you just created**. Request 5 uses the `id` from request 4's response automatically, so there is nothing to copy.
@@ -360,7 +360,7 @@ A good first prompt for Lab 1, in **Ask**:
 
 ## CI, delegation, and fallbacks
 
-The [CI workflow](.github/workflows/ci.yml) runs on every push and pull request in two jobs: **Windows (PowerShell)** and **Linux (Bash)**. Each restores, builds, and tests the solution with the SDK selected by `global.json`, then starts the real API and checks every endpoint over HTTP with that platform's smoke-test script.
+The [CI workflow](.github/workflows/ci.yml) is configured to run on every push and pull request in two jobs: **Windows (PowerShell)** and **Linux (Bash)**. Each restores, builds, and tests the solution with the SDK selected by `global.json`, then starts the real API and checks every endpoint over HTTP with that platform's smoke-test script.
 
 The [Copilot setup steps](.github/workflows/copilot-setup-steps.yml) install the same SDK and restore packages before Copilot cloud agent starts work. They apply only after the file is on the default branch and only to agent sessions that run on GitHub Actions. They do not grant access or change policy. In a fork, the owner may need to enable Actions first.
 
@@ -372,7 +372,7 @@ Without Copilot access or network access, you can still read the code, make the 
 
 | Symptom | What to do |
 | --- | --- |
-| Status bar shows **Restricted Mode**; no debugging, tasks, or Copilot Chat | Select **Restricted Mode** and choose **Trust** for your own clone |
+| Status bar shows **Restricted Mode**; no debugging, tasks, or Copilot Chat | Review the repository and your policy before deciding to trust it; otherwise use a facilitator-reviewed copy |
 | No **Send Request** links | Check that the folder is trusted, that REST Client is installed and enabled, and that the editor's language mode (bottom right) is **HTTP**; otherwise use the command-line fallback |
 | "Connection refused" or no response | Start **OrderFlow API** and wait for `Now listening on: http://localhost:5050`; the `@baseUrl` in the `.http` file must match |
 | Request 5 shows `createOrder` in the URL, or returns `404` | Send request 4 first. After a restart, send request 4 again |
@@ -398,10 +398,10 @@ The [facilitator guide](labs/facilitator.md) has the preflight checklist, the en
 
 | | Windows 11, PowerShell 7.6 | Ubuntu 26.04 on WSL 2, Bash 5.3 |
 | --- | --- | --- |
-| Fresh clone to passing tests | 8.1 to 10.9 s | 6.9 to 8.0 s |
-| Each warm build | 1.30 to 1.73 s | 0.87 to 1.04 s |
-| Each warm test run | 2.13 to 2.26 s | 1.77 to 1.92 s |
+| Local clone to passing tests (no network transfer) | 5.81 s | 8.49 s |
+| Each warm build, 3 runs | 1.28 to 1.39 s | 0.98 to 1.16 s |
+| Each warm test run, 3 runs | 2.08 to 2.29 s | 1.89 to 2.11 s |
 
-The workshop targets are under 60 seconds from clone to passing tests and under 5 seconds for each warm build or test run. A first restore without cached packages downloads about 100 MB and took 4 to 7 seconds on that network. The [facilitator guide](labs/facilitator.md#reference-environments-and-measurements) records the exact conditions and every individual run.
+The workshop targets are under 60 seconds from clone to passing tests and under 5 seconds for each warm build or test run. The local-clone measurements exclude network transfer: the full HTTPS clone-to-tests gate remains unverified until this implementation is published and measured. Isolated cold restores took 6.43 seconds on Windows and 2.36 seconds on Linux; download times vary with the network. The [facilitator guide](labs/facilitator.md#reference-environments-and-measurements) records the exact conditions and every individual run.
 
 Spec Kit is a possible follow-on session, not a prerequisite or part of this lab.
